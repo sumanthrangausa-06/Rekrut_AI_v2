@@ -7,6 +7,9 @@
 # gitCommit and db status parsed from the body when present). Prints
 # HEALTHY only if ALL windows are HTTP 200 with db connected (when a
 # db field exists in the body); otherwise prints NOT-HEALTHY.
+# HL-012 (#2086): only the two pinned hosts are checked —
+# rekrutai-staging.onrender.com and rekrut-ai.onrender.com. Any other
+# (or unparseable/missing) host fails with exit 2 before any sampling.
 # timeout-sec is the per-window curl timeout: default 30s, above the
 # ~22s cold wake observed on a sleeping free-tier service (#2079) —
 # the old fixed 15s sampled a sleeping-but-healthy service as 000 in
@@ -33,6 +36,24 @@ fi
 if [ "$#" -gt 4 ]; then
   echo "error: unexpected argument '$5'" >&2; usage; exit 2
 fi
+# HL-012 (#2086): pinned-host guard — this helper checks only the two
+# pinned hosts. Anything else (including an unparseable/missing host)
+# fails here, before any sampling, so a typo'd host can never be
+# reported as a health result.
+host="${url#*://}"
+if [ "$host" = "$url" ]; then
+  host=""
+else
+  host="${host%%/*}"
+  host="${host##*@}"
+  host="${host%%:*}"
+  host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
+fi
+case "$host" in
+  rekrutai-staging.onrender.com|rekrut-ai.onrender.com) ;;
+  *)
+    echo "error: '$url' is not a pinned host (expected rekrutai-staging.onrender.com or rekrut-ai.onrender.com)" >&2; usage; exit 2 ;;
+esac
 case "$windows" in
   ''|*[!0-9]*)
     echo "error: windows must be a positive integer, got '$windows'" >&2; usage; exit 2 ;;
